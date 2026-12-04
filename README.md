@@ -75,3 +75,39 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 雨量警戒办理流程（降雨记录 → 预警发布）
+
+独立页面「雨量警戒办理」（路由 `/rain-alert`），后端路由前缀 `/api/rain-alert`，
+领域逻辑在 `app/services/rain_alert_domain.py`、`rainfall_record.py`、`early_warning.py`。
+
+业务规则：
+
+- 累计雨量只取同一站点落在本次观察窗内的**小时雨量**；跨日当天的日累计只展示，
+  不再加进窗内累计，跨午夜时段在时段详情中单独标注。
+- 同一站同一时段的更正不是第二笔雨量：非正式更正仅留痕不参与试算；
+  正式更正覆盖该时段采用值，同类更正同站同时段只允许一笔，不能产生第二次相同触发。
+- 按站点下每个受影响地区的阈值分别核对（如 RN-920：石埠村 60mm、桥南村 65mm），
+  证据（试算雨段、触发值、采用/更正记录）整体移送预警发布并落快照。
+- 预警按「站点+观察窗」幂等受理，重复核对沿用原预警编号与受理号，不新增警次。
+- 确认发布前重新核对证据：低于阈值的地区不得继续发送；同一发送时段只允许一份实际公告；
+  已受理未发布警次可凭原受理号缩减为只发保留地区。
+- 已发布警次可按原编号回查当时试算雨段、触发值与采用记录，并办理迟报核订；
+  本班汇总区分「实际公告」与「留班续办材料（含原编号与完整证据）」。
+
+主要接口：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/rain-alert/stations` | 警戒站点清单与当前试算结论 |
+| GET | `/api/rain-alert/stations/{station}` | 站点时段详情、跨日计量与更正记录 |
+| POST | `/api/rain-alert/corrections` | 登记正式/非正式更正 |
+| POST | `/api/rain-alert/check` | 按站核对阈值并移送警戒证据 |
+| GET | `/api/rain-alert/warnings` | 本班实际公告与留班续办汇总 |
+| GET | `/api/rain-alert/warnings/{code}` | 按原编号回查警次证据 |
+| POST | `/api/rain-alert/warnings/{code}/publish` | 确认发布（含时段唯一/阈值校验） |
+| POST | `/api/rain-alert/warnings/{code}/shrink` | 凭原受理号缩减发布地区 |
+| POST | `/api/rain-alert/warnings/{code}/late-verify` | 迟报核订 |
+
+端到端核验脚本：`scripts/e2e_rain_alert.py`（需先启动后端，标准库 urllib 驱动）、
+`scripts/edge_cases.py`（服务层边界用例，独立临时库）。

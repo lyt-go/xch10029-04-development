@@ -292,4 +292,4 @@ def create_entry(module: str, payload: EntryPayload) -> ActionResult:
 def run_action(module: str, entry_id: int, payload: ActionPayload) -> ActionResult:
     service = require_service(module)
     entry, message = service.run_action(entry_id, payload.action.strip())
-    return ActionResult(ok is not None, message=message, entry=entry)
+    return ActionResult(ok=entry is not None, message=message, entry=entry)
